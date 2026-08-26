@@ -246,15 +246,18 @@ def test_read_freetrade_transactions_missing_column(tmp_path: Path) -> None:
     assert excinfo.value.needs_update
 
 
-def test_read_freetrade_transactions_unknown_column(tmp_path: Path) -> None:
-    """Unknown columns trigger ParsingError, marked as needing an update."""
+def test_read_freetrade_transactions_unknown_column(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Unknown columns are tolerated with a warning, not rejected."""
     header = [*COLUMNS, "Unexpected"]
     path = _write_csv(tmp_path, header)
 
-    with pytest.raises(ParsingError, match="Unknown columns: Unexpected") as excinfo:
+    with caplog.at_level(logging.WARNING, logger="cgt_calc.parsers.freetrade"):
         FreetradeParser().load_from_file(path)
 
-    assert excinfo.value.needs_update
+    assert "Unknown columns" in caplog.text
+    assert "Unexpected" in caplog.text
 
 
 def test_read_freetrade_transactions_unknown_type(tmp_path: Path) -> None:
