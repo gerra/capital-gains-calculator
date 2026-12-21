@@ -2096,12 +2096,6 @@ def test_zero_management_fee_is_accepted() -> None:
             "The calculated amount -51 differs from the supplied amount -60.",
             id="purchase",
         ),
-        pytest.param(
-            ActionType.SELL,
-            60,
-            "The calculated amount 49 differs from the supplied amount 60.",
-            id="sale",
-        ),
     ],
 )
 def test_an_amount_that_disagrees_with_quantity_and_price_is_refused(
@@ -2122,6 +2116,33 @@ def test_an_amount_that_disagrees_with_quantity_and_price_is_refused(
 
     with pytest.raises(InvalidTransactionError, match=re.escape(message)):
         create_calculator(tax_year=2024, balance_check=False).prepare_history(history)
+
+
+def test_a_sale_whose_amount_disagrees_is_taxed_on_quantity_and_price(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A sale's amount can fall short of quantity times price less fees.
+
+    In a sell-to-cover the broker keeps part of the proceeds for the tax it
+    withholds, so the cash that arrives is less than the shares sold for. The
+    disposal is still at the price the shares sold at, so the calculator warns
+    and uses quantity times price less fees (49 here) rather than refusing.
+    Proceeds are reported before fees, as on the return: 49 plus the fee of 1,
+    not the 61 the supplied amount would give.
+    """
+    date = dt.date(2024, 5, 10)
+    history = [
+        transaction(date, ActionType.BUY, "FOO", 10, 5, 0, -50, GBP),
+        transaction(date, ActionType.SELL, "FOO", 10, 5, 1, 60, currency=GBP),
+    ]
+
+    with caplog.at_level(logging.WARNING):
+        report = get_report(
+            create_calculator(tax_year=2024, balance_check=False), history
+        )
+
+    assert report.disposal_proceeds == Decimal(50)
+    assert "Using calculated amount for CGT purposes" in caplog.text
 
 
 @pytest.mark.parametrize(

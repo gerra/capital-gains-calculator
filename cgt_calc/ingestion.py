@@ -1044,9 +1044,15 @@ class TransactionIngester:
             transaction.fees,
             CalculationType.DISPOSAL,
         ):
-            raise CalculatedAmountDiscrepancyError(
-                transaction, calculated_amount, amount
+            # Use calculated amount for CGT (e.g., Sell to Cover where tax is withheld)
+            LOGGER.warning(
+                "Amount discrepancy for %s: supplied=%s, calculated=%s. "
+                "Using calculated amount for CGT purposes.",
+                transaction,
+                amount,
+                calculated_amount,
             )
+            amount = calculated_amount
         capital_adjustment, capital_fee_adjustment = self._capital_adjustments_gbp(
             transaction
         )
