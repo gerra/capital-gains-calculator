@@ -191,6 +191,33 @@ def _approx_equal_price_rounding(
     return accptable_amount
 
 
+def _warn_accrued_interest(
+    transaction: BrokerTransaction, calculated_amount: Decimal
+) -> None:
+    """Note the accrued interest in the cash amount of a gilt trade.
+
+    A gilt trades at a dirty price: the cash paid or received is the clean
+    price times the nominal plus the interest accrued since the last coupon.
+    The accrued part is not part of the capital gains computation (and the
+    security is exempt anyway); it may instead be charged or relieved as
+    income under the Accrued Income Scheme. The supplied cash amount is kept
+    so that the balance still reconciles.
+    """
+    amount = get_amount_or_fail(transaction)
+    LOGGER.warning(
+        "Accrued interest of %s %s in the %s of exempt security %s on %s: "
+        "supplied=%s, calculated=%s. Not part of the capital gains "
+        "computation; the Accrued Income Scheme may apply.",
+        round_decimal(abs(amount - calculated_amount), 2),
+        transaction.currency,
+        "purchase" if transaction.action is ActionType.BUY else "sale",
+        transaction.symbol,
+        transaction.date,
+        round_decimal(amount, 2),
+        round_decimal(calculated_amount, 2),
+    )
+
+
 def _refuse_unsupported_history(transaction: BrokerTransaction) -> None:
     """Refuse a row the share pooling rules from 6 April 2008 cannot price."""
     if transaction.date < REBASING_DATE:
@@ -333,6 +360,7 @@ class TransactionIngester:
         gifts_to_spouse: bool = False,
         non_uk_resident_periods: list[DatePeriod] | None = None,
         date_in_tax_year: Callable[[dt.date], bool],
+        is_cgt_exempt: Callable[[str], bool] | None = None,
     ):
         """Create transaction ingester object."""
         self.history = state.history
@@ -351,6 +379,10 @@ class TransactionIngester:
         self.gifts_to_spouse = gifts_to_spouse
         self.non_uk_resident_periods = non_uk_resident_periods or []
         self.date_in_tax_year = date_in_tax_year
+        # A security exempt from CGT (a gilt, a Treasury bill) trades at a
+        # dirty price, so its cash amount is allowed to differ from its
+        # quantity and price; see _warn_accrued_interest.
+        self.is_cgt_exempt = is_cgt_exempt or (lambda _symbol: False)
         # The day of the run, which decides whether the distribution date of
         # excess reported income has come and so which rate converts it.
         self.today = dt.datetime.now().date()
@@ -507,9 +539,11 @@ class TransactionIngester:
                 transaction.fees,
                 CalculationType.ACQUISITION,
             ):
-                raise CalculatedAmountDiscrepancyError(
-                    transaction, -calculated_amount, amount
-                )
+                if not self.is_cgt_exempt(symbol):
+                    raise CalculatedAmountDiscrepancyError(
+                        transaction, -calculated_amount, amount
+                    )
+                _warn_accrued_interest(transaction, -calculated_amount)
             amount = -amount
 
         capital_adjustment, capital_fee_adjustment = self._capital_adjustments_gbp(
@@ -1048,15 +1082,19 @@ class TransactionIngester:
             transaction.fees,
             CalculationType.DISPOSAL,
         ):
-            # Use calculated amount for CGT (e.g., Sell to Cover where tax is withheld)
-            LOGGER.warning(
-                "Amount discrepancy for %s: supplied=%s, calculated=%s. "
-                "Using calculated amount for CGT purposes.",
-                transaction,
-                amount,
-                calculated_amount,
-            )
-            amount = calculated_amount
+            if self.is_cgt_exempt(symbol):
+                _warn_accrued_interest(transaction, calculated_amount)
+            else:
+                # Use calculated amount for CGT (e.g., Sell to Cover where tax
+                # is withheld)
+                LOGGER.warning(
+                    "Amount discrepancy for %s: supplied=%s, calculated=%s. "
+                    "Using calculated amount for CGT purposes.",
+                    transaction,
+                    amount,
+                    calculated_amount,
+                )
+                amount = calculated_amount
         capital_adjustment, capital_fee_adjustment = self._capital_adjustments_gbp(
             transaction
         )

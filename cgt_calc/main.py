@@ -127,6 +127,7 @@ class CapitalGainsCalculator:
             gifts_to_spouse=gifts_to_spouse,
             non_uk_resident_periods=non_uk_resident_periods,
             date_in_tax_year=self.date_in_tax_year,
+            is_cgt_exempt=self.is_cgt_exempt,
         )
         self.matcher = Matcher(
             self.state,
