@@ -298,6 +298,10 @@ def _income_summary_data(summary: IncomeSummaryView) -> dict[str, object]:
         "interest_tax": _money(summary.interest_tax),
         "misc_income_count": summary.misc_income_count,
         "misc_income": _money(summary.misc_income),
+        "other_income_count": summary.other_income_count,
+        "other_income": _money(summary.other_income),
+        "other_income_tax_count": summary.other_income_tax_count,
+        "other_income_tax": _money(summary.other_income_tax),
         "explains_trading_allowance": summary.explains_trading_allowance,
     }
 

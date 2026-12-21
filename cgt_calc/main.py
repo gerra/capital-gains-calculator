@@ -356,6 +356,7 @@ class CapitalGainsCalculator:
         self.income.process_dividends()
         self.income.process_interests()
         self.income.process_misc_income()
+        self.income.process_other_income()
 
         LOGGER.info(
             "\n%s\n",
@@ -383,6 +384,8 @@ class CapitalGainsCalculator:
             round_decimal(self.run.total_interest_tax, 2),
             show_unrealized_gains=self.calc_unrealized_gains,
             total_misc_income=round_decimal(self.run.total_misc_income, 2),
+            total_other_income=round_decimal(self.run.total_other_income, 2),
+            total_other_income_tax=round_decimal(self.run.total_other_income_tax, 2),
             gift_loss=round_decimal(walked.gift_loss, 2),
             period_start=self.period_start,
             period_end=self.period_end,

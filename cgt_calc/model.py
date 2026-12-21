@@ -433,6 +433,11 @@ class ActionType(Enum):
     # CRYPTO21200), which is also its cost (TCGA 1992 s17(1)(b)). No cash
     # moves.
     REWARD = 33
+    # Income taxed at income tax rates that is neither interest nor a
+    # dividend: a REIT property income distribution, a share-lending fee.
+    # Reported separately, as "other UK income" on the return.
+    OTHER_INCOME = 34
+    OTHER_INCOME_TAX = 35
 
     @override
     def __str__(self) -> str:
@@ -666,6 +671,8 @@ class RuleType(Enum):
     STOCK_SPLIT = 12
     OPTION = 13
     MISC_INCOME = 14
+    OTHER_INCOME = 15
+    OTHER_INCOME_TAX = 16
 
 
 @dataclass
@@ -745,6 +752,8 @@ class CalculationEntry:
                 RuleType.INTEREST,
                 RuleType.INTEREST_TAX,
                 RuleType.MISC_INCOME,
+                RuleType.OTHER_INCOME,
+                RuleType.OTHER_INCOME_TAX,
                 RuleType.EXCESS_REPORTED_INCOME_DISTRIBUTION,
                 RuleType.RENAME,
             }
@@ -868,6 +877,10 @@ class CapitalGainsReport:
     show_unrealized_gains: bool
     # Miscellaneous income, from REWARD rows.
     total_misc_income: Decimal = Decimal(0)
+    # Income that is neither interest nor dividends (REIT property income
+    # distributions, share-lending fees) and the tax taken off it at source.
+    total_other_income: Decimal = Decimal(0)
+    total_other_income_tax: Decimal = Decimal(0)
     # Custom reporting period within the tax year, if one was requested.
     period_start: dt.date | None = None
     period_end: dt.date | None = None

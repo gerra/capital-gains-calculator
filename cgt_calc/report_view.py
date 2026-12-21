@@ -64,6 +64,8 @@ class IncomeKind(StrEnum):
     INTEREST = "interest"
     INTEREST_TAX = "interest_tax"
     MISC_INCOME = "misc_income"
+    OTHER_INCOME = "other_income"
+    OTHER_INCOME_TAX = "other_income_tax"
     ERI_DISTRIBUTION = "eri_distribution"
 
 
@@ -209,6 +211,10 @@ class IncomeSummaryView:
     explains_trading_allowance: bool
     eri_dividends: Decimal | None = None
     eri_interest: Decimal | None = None
+    other_income_count: int = 0
+    other_income: Decimal = Decimal(0)
+    other_income_tax_count: int = 0
+    other_income_tax: Decimal = Decimal(0)
 
 
 @dataclass(frozen=True)
@@ -273,6 +279,11 @@ def _decode_income(key: str) -> tuple[IncomeKind, str, str | None]:
         return IncomeKind.DIVIDEND, key.split("$", maxsplit=1)[1], None
     if key.startswith("miscIncome"):
         return IncomeKind.MISC_INCOME, key.split("$", maxsplit=1)[1], None
+    # Before "otherIncome$", which it would otherwise also match.
+    if key.startswith("otherIncomeTax$"):
+        return IncomeKind.OTHER_INCOME_TAX, key.split("$", maxsplit=1)[1], None
+    if key.startswith("otherIncome$"):
+        return IncomeKind.OTHER_INCOME, key.split("$", maxsplit=1)[1], None
     if key.startswith("interestTax"):
         currency = key.split("$", maxsplit=1)[0].removeprefix("interestTax")
         origin = "UK" if currency == _UK_CURRENCY_CODE else "Foreign"
@@ -360,6 +371,8 @@ class _Totals:
     interests: int = 0
     interest_taxes: int = 0
     misc_incomes: int = 0
+    other_incomes: int = 0
+    other_income_taxes: int = 0
     eris: int = 0
 
 
@@ -560,6 +573,12 @@ def _build_income_event(
     elif kind is IncomeKind.MISC_INCOME:
         totals.misc_incomes += 1
         number = totals.misc_incomes
+    elif kind is IncomeKind.OTHER_INCOME:
+        totals.other_incomes += 1
+        number = totals.other_incomes
+    elif kind is IncomeKind.OTHER_INCOME_TAX:
+        totals.other_income_taxes += 1
+        number = totals.other_income_taxes
     else:
         totals.interest_taxes += 1
         number = totals.interest_taxes
@@ -646,5 +665,9 @@ def build_report_view(report: CapitalGainsReport) -> ReportView:
             misc_income_count=totals.misc_incomes,
             misc_income=report.total_misc_income,
             explains_trading_allowance=report.explains_trading_allowance(),
+            other_income_count=totals.other_incomes,
+            other_income=report.total_other_income,
+            other_income_tax_count=totals.other_income_taxes,
+            other_income_tax=report.total_other_income_tax,
         ),
     )

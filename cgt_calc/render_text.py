@@ -189,6 +189,17 @@ def _summary_rows(
         ("Dividends", dividends, dividend_notes),
         ("Interest", interest, interest_notes),
     ]
+    if report.total_other_income or report.total_other_income_tax:
+        groups.append(
+            (
+                "Other income",
+                [
+                    ("Proceeds", _pounds(report.total_other_income)),
+                    ("Tax paid", _pounds(report.total_other_income_tax)),
+                ],
+                [],
+            )
+        )
     if report.total_misc_income:
         groups.append(
             (
@@ -309,8 +320,12 @@ def _estimated_tax(
         else Decimal(0)
     )
     misc_income -= trading_allowance
+    # REIT property income distributions and share-lending fees are taxed at
+    # income tax rates, like interest.
+    other_income = max(Decimal(0), report.total_other_income)
     taxable_income = max(
-        Decimal(0), income + dividends + interest + misc_income - allowance
+        Decimal(0),
+        income + dividends + interest + misc_income + other_income - allowance,
     )
     band = max(Decimal(0), limit - taxable_income)
     charged = _charged_by_rate(taxable, band)
@@ -321,6 +336,7 @@ def _estimated_tax(
             ("dividends", dividends),
             ("interest", interest),
             ("miscellaneous income", misc_income),
+            ("other income", other_income),
         )
         if amount
     ]

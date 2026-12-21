@@ -124,6 +124,16 @@ class PreparedHistory:
     interest_tax_list: dict[
         tuple[str, CurrencyCode, dt.date], ForeignCurrencyAmount
     ] = field(default_factory=lambda: defaultdict(ForeignCurrencyAmount))
+    # Other income and the tax withheld on it, keyed by broker, the symbol it
+    # came from ("" for income with no instrument), currency and date.
+    # Reported per payment rather than per month, so that the source of each
+    # amount stays visible.
+    other_income_list: dict[
+        tuple[str, str, CurrencyCode, dt.date], ForeignCurrencyAmount
+    ] = field(default_factory=lambda: defaultdict(ForeignCurrencyAmount))
+    other_income_tax_list: dict[
+        tuple[str, str, CurrencyCode, dt.date], ForeignCurrencyAmount
+    ] = field(default_factory=lambda: defaultdict(ForeignCurrencyAmount))
     # Keyed by the symbol of the asset received as income.
     misc_income_list: dict[tuple[str, CurrencyCode, dt.date], ForeignCurrencyAmount] = (
         field(default_factory=lambda: defaultdict(ForeignCurrencyAmount))
@@ -187,6 +197,8 @@ class RunState:
     total_foreign_interest: Decimal = Decimal(0)
     total_interest_tax: Decimal = Decimal(0)
     total_misc_income: Decimal = Decimal(0)
+    total_other_income: Decimal = Decimal(0)
+    total_other_income_tax: Decimal = Decimal(0)
 
     bnb_list: HmrcTransactionLog = field(default_factory=dict)
 

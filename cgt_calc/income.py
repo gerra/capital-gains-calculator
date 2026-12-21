@@ -162,6 +162,56 @@ class IncomeProcessor:
                 )
             ]
 
+    def process_other_income(self) -> None:
+        """Process other income of the tax year and the tax withheld on it.
+
+        Each payment is logged on its own date under the symbol it came from,
+        or the broker where no instrument is attached, so the report can say
+        what the income was.
+        """
+        for (broker, label, currency, date), foreign_amount in sorted(
+            self.history.other_income_list.items()
+        ):
+            if not self.date_in_tax_year(date):
+                continue
+            gbp_amount = self.currency_converter.to_gbp(
+                foreign_amount.amount, currency, date
+            )
+            self.run.total_other_income += gbp_amount
+            self.run.calculation_log_yields[date][f"otherIncome${label or broker}"] = [
+                CalculationEntry(
+                    rule_type=RuleType.OTHER_INCOME,
+                    quantity=Decimal(1),
+                    amount=gbp_amount,
+                    new_quantity=Decimal(1),
+                    new_pool_cost=Decimal(0),
+                    fees=Decimal(0),
+                )
+            ]
+
+        for (broker, label, currency, date), foreign_amount in sorted(
+            self.history.other_income_tax_list.items()
+        ):
+            if not self.date_in_tax_year(date):
+                continue
+            # Withholding rows are negative; negate so a refund cancels out.
+            tax_amount = -self.currency_converter.to_gbp(
+                foreign_amount.amount, currency, date
+            )
+            self.run.total_other_income_tax += tax_amount
+            self.run.calculation_log_yields[date][
+                f"otherIncomeTax${label or broker}"
+            ] = [
+                CalculationEntry(
+                    rule_type=RuleType.OTHER_INCOME_TAX,
+                    quantity=Decimal(1),
+                    amount=tax_amount,
+                    new_quantity=Decimal(1),
+                    new_pool_cost=Decimal(0),
+                    fees=Decimal(0),
+                )
+            ]
+
     def _dividend_source_country(
         self, symbol: str, currency: CurrencyCode
     ) -> str | None:

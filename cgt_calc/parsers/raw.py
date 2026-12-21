@@ -472,7 +472,12 @@ class RawTransaction(BrokerTransaction):
         # replacing an export row has that row's amount, so its sign is the
         # broker's: one that differs matches nothing and is refused there.
         if (
-            action in {ActionType.DIVIDEND_TAX, ActionType.INTEREST_TAX}
+            action
+            in {
+                ActionType.DIVIDEND_TAX,
+                ActionType.INTEREST_TAX,
+                ActionType.OTHER_INCOME_TAX,
+            }
             and amount is not None
             and amount > 0
             and self.replaces is None

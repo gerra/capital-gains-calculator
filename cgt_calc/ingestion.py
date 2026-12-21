@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 import copy
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 import datetime as dt
 from decimal import Decimal
 import logging
@@ -308,6 +308,10 @@ class FirstPassTotals:
     interests: dict[tuple[str, CurrencyCode], Decimal]
     interest_taxes: dict[tuple[str, CurrencyCode], Decimal]
     misc_incomes: dict[tuple[str, CurrencyCode], Decimal]
+    other_incomes: dict[tuple[str, CurrencyCode], Decimal] = field(default_factory=dict)
+    other_income_taxes: dict[tuple[str, CurrencyCode], Decimal] = field(
+        default_factory=dict
+    )
 
 
 class TransactionIngester:
@@ -1935,6 +1939,31 @@ class TransactionIngester:
             year_totals[transaction.broker, transaction.currency] += amount
         return amount
 
+    def _record_other_income(
+        self,
+        transaction: BrokerTransaction,
+        other_incomes: dict[tuple[str, CurrencyCode], Decimal],
+        other_income_taxes: dict[tuple[str, CurrencyCode], Decimal],
+    ) -> Decimal:
+        """Record other income, or the tax withheld on it; return the cash moved."""
+        amount = get_amount_or_fail(transaction)
+        is_tax = transaction.action is ActionType.OTHER_INCOME_TAX
+        log = (
+            self.history.other_income_tax_list
+            if is_tax
+            else self.history.other_income_list
+        )
+        log[
+            transaction.broker,
+            transaction.symbol or "",
+            transaction.currency,
+            transaction.date,
+        ] += ForeignCurrencyAmount(amount, transaction.currency)
+        if self.date_in_tax_year(transaction.date):
+            totals = other_income_taxes if is_tax else other_incomes
+            totals[transaction.broker, transaction.currency] += amount
+        return amount
+
     def _record_cash_move(self, transaction: BrokerTransaction) -> Decimal:
         """Check the units a transfer of an asset moves, and return its cash move.
 
@@ -2007,6 +2036,10 @@ class TransactionIngester:
         interests: dict[tuple[str, CurrencyCode], Decimal] = defaultdict(Decimal)
         interest_taxes: dict[tuple[str, CurrencyCode], Decimal] = defaultdict(Decimal)
         misc_incomes: dict[tuple[str, CurrencyCode], Decimal] = defaultdict(Decimal)
+        other_incomes: dict[tuple[str, CurrencyCode], Decimal] = defaultdict(Decimal)
+        other_income_taxes: dict[tuple[str, CurrencyCode], Decimal] = defaultdict(
+            Decimal
+        )
         balance_history: list[Decimal] = []
 
         self.isin_converter.add_from_transactions(transactions)
@@ -2170,9 +2203,17 @@ class TransactionIngester:
             elif transaction.action in {
                 ActionType.INTEREST,
                 ActionType.INTEREST_TAX,
+                ActionType.OTHER_INCOME,
+                ActionType.OTHER_INCOME_TAX,
             }:
-                new_balance += self._record_interest(
-                    transaction, interests, interest_taxes
+                # Income paid in cash, and the tax taken off it at source.
+                new_balance += (
+                    self._record_interest(transaction, interests, interest_taxes)
+                    if transaction.action
+                    in {ActionType.INTEREST, ActionType.INTEREST_TAX}
+                    else self._record_other_income(
+                        transaction, other_incomes, other_income_taxes
+                    )
                 )
             elif transaction.action is ActionType.RENAME:
                 self.add_rename(transaction)
@@ -2279,6 +2320,8 @@ class TransactionIngester:
                 interests=interests,
                 interest_taxes=interest_taxes,
                 misc_incomes=misc_incomes,
+                other_incomes=other_incomes,
+                other_income_taxes=other_income_taxes,
             )
         )
 
@@ -2338,4 +2381,14 @@ class TransactionIngester:
             print(style_text("Miscellaneous income", colour=Style.BRIGHT, emoji="🎁"))
             for (symbol, currency), amount in totals.misc_incomes.items():
                 print(f"{bul}{symbol}: {round_decimal(amount, 2)} ({currency})")
+        if totals.other_incomes:
+            print()
+            print(style_text("Other income", colour=Style.BRIGHT, emoji="🏢"))
+            for (broker, currency), amount in totals.other_incomes.items():
+                print(f"{bul}{broker}: {round_decimal(amount, 2)} ({currency})")
+        if totals.other_income_taxes:
+            print()
+            print(style_text("Other income taxes", colour=Style.BRIGHT, emoji="🧾"))
+            for (broker, currency), amount in totals.other_income_taxes.items():
+                print(f"{bul}{broker}: {round_decimal(-amount, 2)} ({currency})")
         print()
