@@ -94,6 +94,16 @@ merger, split or other reorganisation:
 The additional Freetrade statement is a source for finding missing activity; cgt-calc does not
 promise to import its corporate-action rows directly.
 
+### Treasury bills held before June 2024
+
+Until June 2024 Freetrade kept Treasury bills in a separate section of the app. From mid-June the
+money from each maturing bill moved into the GIA, but the export has no row for it. When a Treasury
+bill bought between 10 June and 31 July 2024 costs more than the cash on record, cgt-calc adds the
+missing payment and prints a warning. An export with no rows before that period is left as it is.
+
+The bills held in the old section are not in the export at all, so the income from them is missing
+from the report. Work it out from your Freetrade records.
+
 ## Known limitations
 
 - Only the transaction types listed above are mapped. Another value stops the import; do not delete

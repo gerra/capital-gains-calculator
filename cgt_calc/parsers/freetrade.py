@@ -418,6 +418,80 @@ def _with_tbill_redemptions(
     return merged
 
 
+# ── Freetrade's old Treasury section ─────────────────────────────────────────
+# Until June 2024 Freetrade held Treasury bills in a section of its own, outside
+# the GIA and its Activity Feed. From mid-June, as each of those bills matured,
+# its proceeds were moved into the GIA or spent there on the next bill. The export
+# has the purchase of that next bill but no row for the money arriving, so the
+# cash balance falls short by its whole cost. Bills ran for about a month, so the
+# last of them had moved by the end of July.
+_TREASURY_MOVE_START: Final = date(2024, 6, 10)
+_TREASURY_MOVE_END: Final = date(2024, 7, 31)
+
+
+def _with_treasury_section_moves(
+    transactions: list[BrokerTransaction],
+) -> list[BrokerTransaction]:
+    """Add the cash that arrived from the old Treasury section, where it must have.
+
+    Expects the reconstructed redemptions to be in place already. A bill bought
+    in the weeks of the move is taken to be a rolled one only if the cash on
+    record at the end of that day cannot pay for it. An export starting with the
+    move itself is left alone: its shortfall may just be the missing history.
+    """
+    if not any(t.date < _TREASURY_MOVE_START for t in transactions):
+        return transactions
+
+    moves: dict[int, BrokerTransaction] = {}
+    for index, bill in enumerate(transactions):
+        if (
+            not _is_tbill_purchase(bill)
+            or not _TREASURY_MOVE_START <= bill.date <= _TREASURY_MOVE_END
+        ):
+            continue
+        day_close = sum(
+            (
+                t.amount
+                for t in [*transactions, *moves.values()]
+                if t.date <= bill.date and t.amount is not None
+            ),
+            Decimal(0),
+        )
+        if day_close >= 0:
+            continue
+        assert bill.amount is not None
+        moves[index] = BrokerTransaction(
+            date=bill.date,
+            action=ActionType.TRANSFER,
+            symbol=None,
+            description="Moved in from Freetrade's old Treasury section",
+            quantity=None,
+            price=None,
+            fees=Decimal(0),
+            # A rolled bill costs exactly what the matured one paid out.
+            amount=-bill.amount,
+            currency=CurrencyCode("GBP"),
+            broker=BROKER_NAME,
+        )
+    if not moves:
+        return transactions
+
+    LOGGER.warning(
+        "Freetrade exports omit the money moved into the GIA from its old Treasury "
+        "section in June and July 2024, so %d payments were added to fund the "
+        "Treasury bills bought with it: %s. Bills held in that section are not in "
+        "the export, so any income from them is missing from this calculation.",
+        len(moves),
+        ", ".join(f"{t.amount} GBP on {t.date}" for t in moves.values()),
+    )
+    merged: list[BrokerTransaction] = []
+    for index, transaction in enumerate(transactions):
+        if index in moves:
+            merged.append(moves[index])
+        merged.append(transaction)
+    return merged
+
+
 def _withheld_tax_in_gbp(row: dict[str, str]) -> Decimal:
     """Tax withheld at source on an income row, 0 where the column is blank."""
     if row[FreetradeColumn.DIVIDEND_WITHHELD_AMOUNT] == "":
@@ -522,7 +596,10 @@ class FreetradeParser(BaseSingleFileParser[BrokerTransaction]):
                 raise
             except ValueError as err:
                 raise ParsingError(file_path, str(err), row_index=index) from err
-        return _with_tbill_redemptions(transactions)
+        # Exports joined into one file need not be in order across the join, and
+        # both reconstructions below follow the cash from day to day.
+        transactions.sort(key=lambda t: t.date)
+        return _with_treasury_section_moves(_with_tbill_redemptions(transactions))
 
     @classmethod
     @override

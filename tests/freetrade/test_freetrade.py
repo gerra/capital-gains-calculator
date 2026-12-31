@@ -904,3 +904,85 @@ def test_non_tbill_purchases_are_left_alone(tmp_path: Path) -> None:
     )
 
     assert [t.action for t in transactions] == [ActionType.BUY]
+
+
+# ── Money moved in from the old Treasury section ──────────────────────────────
+
+
+def _cash_row(kind: str, timestamp: str, amount: str) -> list[str]:
+    """Build a row that only moves cash, every other column blank."""
+    values = {
+        FreetradeColumn.TITLE.value: kind,
+        FreetradeColumn.TYPE.value: kind,
+        FreetradeColumn.TIMESTAMP.value: timestamp,
+        FreetradeColumn.ACCOUNT_CURRENCY.value: "GBP",
+        FreetradeColumn.TOTAL_AMOUNT.value: amount,
+    }
+    return [values.get(column, "") for column in COLUMNS]
+
+
+SECOND_BILL = _tbill_row(
+    "UK T-Bill 29/07/24", "2024-06-28T07:53:59", "GB00BP248T97", "1020.12", "1016.06"
+)
+EARLIER_CASH = _cash_row("TOP_UP", "2023-09-14T18:06:03", "503.12")
+
+
+def _treasury_moves(
+    tmp_path: Path, rows: list[list[str]]
+) -> list[tuple[date, Decimal | None]]:
+    transactions = FreetradeParser().load_from_file(_write_csv(tmp_path, COLUMNS, rows))
+    return [
+        (t.date, t.amount)
+        for t in transactions
+        if "old Treasury section" in t.description
+    ]
+
+
+def test_bills_rolled_out_of_the_treasury_section_are_funded(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Each bill with no cash behind it gets its cost; the bill it rolls into not."""
+    rows = [LADDER[0], SECOND_BILL, LADDER[1], EARLIER_CASH]
+
+    with caplog.at_level(logging.WARNING):
+        moves = _treasury_moves(tmp_path, rows)
+
+    assert moves == [
+        (date(2024, 6, 14), Decimal("3035.83")),
+        (date(2024, 6, 28), Decimal("1016.06")),
+    ]
+    assert "3035.83 GBP on 2024-06-14, 1016.06 GBP on 2024-06-28" in caplog.text
+
+
+def test_treasury_moves_do_not_depend_on_row_order(tmp_path: Path) -> None:
+    """Exports joined into one file can put the older chunk first."""
+    rows = [EARLIER_CASH, LADDER[0], SECOND_BILL, LADDER[1]]
+
+    assert len(_treasury_moves(tmp_path, rows)) == 2
+
+
+def test_a_bill_the_account_could_pay_for_gets_no_treasury_move(
+    tmp_path: Path,
+) -> None:
+    """A bill bought from the GIA's own cash, topped up later that day or before."""
+    rows = [
+        _cash_row("TOP_UP", "2024-06-14T12:00:00", "3000.00"),
+        LADDER[1],
+        EARLIER_CASH,
+    ]
+
+    assert _treasury_moves(tmp_path, rows) == []
+
+
+def test_a_shortfall_outside_the_move_is_not_papered_over(tmp_path: Path) -> None:
+    """The balance check must still catch deposits missing at any other time."""
+    august_bill = _tbill_row(
+        "UK T-Bill 02/09/24", "2024-08-02T08:00:00", "GB00BP24QP18", "3000", "2988"
+    )
+
+    assert _treasury_moves(tmp_path, [august_bill, EARLIER_CASH]) == []
+
+
+def test_an_export_starting_with_the_move_is_left_short(tmp_path: Path) -> None:
+    """With no earlier rows the shortfall may be history the export lacks."""
+    assert _treasury_moves(tmp_path, LADDER) == []
